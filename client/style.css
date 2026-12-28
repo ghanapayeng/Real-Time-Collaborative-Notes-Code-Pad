@@ -1,0 +1,443 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  font:
+    14px system-ui,
+    sans-serif;
+  color: #ebedf1;
+  background: #101216;
+  --line: 1px solid #292d36;
+  --mint: #91edc6;
+  --muted: #97a2b2;
+}
+body,
+pre {
+  margin: 0;
+}
+main,
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+main {
+  height: 100dvh;
+}
+header,
+nav,
+footer,
+.switch,
+.work,
+section,
+button,
+.tool,
+.row,
+footer span,
+.blank,
+h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header,
+nav,
+footer {
+  padding: 14px 22px;
+  border-bottom: var(--line);
+  background: #171a20;
+}
+header {
+  gap: 14px;
+}
+nav {
+  padding-block: 10px;
+  background: #14171d;
+}
+footer {
+  gap: 20px;
+  color: var(--muted);
+  border-top: var(--line);
+  padding-block: 9px;
+  font-size: 12px;
+}
+svg {
+  height: 17px;
+  width: 17px;
+  flex: none;
+}
+button,
+.tool,
+select,
+.row {
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  border: 0;
+  color: #b1bccb;
+  padding: 9px 12px;
+  border-radius: 8px;
+  white-space: nowrap;
+  text-decoration: none;
+  background: none;
+  justify-content: center;
+}
+button:hover,
+.tool:hover,
+select,
+.row:hover {
+  color: white;
+  background: #272c36;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.brand {
+  font-size: 20px;
+  font-weight: 700;
+  color: white;
+  letter-spacing: -0.7px;
+  padding-left: 0;
+}
+.brand svg:first-child {
+  width: 25px;
+  height: 25px;
+  color: var(--mint);
+}
+header input {
+  border: 0;
+  border-left: var(--line);
+  padding: 6px 16px;
+  background: none;
+  min-width: 0;
+  flex: 1;
+  color: white;
+  font: inherit;
+  font-weight: 500;
+}
+.person i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #b69bf3;
+}
+.primary {
+  background: var(--mint);
+  color: #103525;
+  font-weight: 650;
+}
+.primary:hover {
+  background: #b3fadd;
+  color: #132f29;
+}
+.switch {
+  background: #0c0f13;
+  padding: 4px;
+  border-radius: 10px;
+  gap: 2px;
+}
+.switch button {
+  padding: 7px 15px;
+}
+button[aria-pressed="true"] {
+  background: #233b35;
+  color: var(--mint);
+}
+.space,
+.pane,
+section,
+.work,
+.sheet {
+  flex: 1;
+}
+section,
+.work {
+  align-items: stretch;
+  gap: 0;
+  min-height: 0;
+}
+.pane + .pane {
+  background: #15181e;
+  border-left: var(--line);
+}
+h3 {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+  font-weight: 600;
+  padding: 13px 24px;
+  border-bottom: var(--line);
+  justify-content: space-between;
+}
+h3 span {
+  overflow: auto;
+  white-space: nowrap;
+}
+h3 small {
+  color: var(--mint);
+  margin-left: 8px;
+}
+.sheet {
+  position: relative;
+  min-width: 0;
+}
+.sheet pre,
+#editor,
+.numbers {
+  font:
+    14px/24px "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  font-variant-ligatures: none;
+  tab-size: 2;
+  padding: 20px 14px;
+  overflow: hidden;
+  white-space: pre;
+  letter-spacing: 0;
+  border: 0;
+}
+.sheet pre,
+#editor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: scroll;
+  scrollbar-width: thin;
+  background: none;
+}
+.sheet pre {
+  pointer-events: none;
+  scrollbar-color: transparent transparent;
+  color: #d7e0ee;
+}
+#editor {
+  color: transparent;
+  caret-color: var(--mint);
+  outline: none;
+}
+#editor::placeholder {
+  color: #7c8799;
+}
+#editor::selection {
+  background: #76abff47;
+}
+.numbers {
+  color: #667285;
+  text-align: right;
+  min-width: 48px;
+  padding-right: 7px;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: #d9a5ff;
+}
+.hljs-string,
+.hljs-addition,
+.hljs-bullet {
+  color: #9de3b6;
+}
+.hljs-comment,
+.hljs-quote {
+  color: #8290a0;
+}
+.hljs-section,
+.hljs-title,
+.hljs-built_in,
+.hljs-link {
+  color: #81c1fc;
+}
+.hljs-attr,
+.hljs-number,
+.hljs-type {
+  color: #ffc68c;
+}
+.ok,
+article a {
+  color: var(--mint);
+}
+.error {
+  color: #ffb482;
+}
+article {
+  overflow: auto;
+  padding: 20px 32px;
+  line-height: 1.75;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+article > :first-child {
+  margin-top: 0;
+}
+article h3 {
+  display: block;
+  text-transform: none;
+  color: inherit;
+  letter-spacing: 0;
+  padding: 0;
+  font-size: 1.2em;
+}
+article blockquote {
+  border-left: 3px solid var(--mint);
+  padding-left: 1em;
+  margin-left: 0;
+}
+article pre,
+article code {
+  background: #0c0e10;
+  border-radius: 5px;
+  padding: 0.15em 0.3em;
+}
+article pre {
+  padding: 1em;
+  overflow: auto;
+}
+article :is(th, td) {
+  border: var(--line);
+  padding: 5px 12px;
+}
+.blank {
+  flex-direction: column;
+  margin: auto;
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+}
+.blank svg {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 8px;
+  color: #708095;
+}
+.blank p {
+  margin: 0;
+}
+dialog {
+  width: min(440px, 94vw);
+  background: #191d24;
+  border: var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  color: white;
+}
+dialog::backdrop {
+  background: #04070bc2;
+}
+dialog h2 {
+  margin-top: 0;
+}
+dialog p {
+  color: #b5bccc;
+  line-height: 1.6;
+}
+dialog textarea {
+  width: 100%;
+  height: 84px;
+  background: #0e1117;
+  padding: 12px;
+  border: var(--line);
+  border-radius: 7px;
+  resize: vertical;
+}
+dialog label {
+  display: block;
+  margin: 14px 0 8px;
+}
+.close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+}
+.wide {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.row {
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.row small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  header,
+  nav,
+  footer {
+    gap: 5px;
+    padding: 8px;
+  }
+  header {
+    flex-wrap: wrap;
+  }
+  header input {
+    order: 5;
+    flex-basis: 100%;
+    border: 0;
+    padding-left: 8px;
+  }
+  .person {
+    max-width: 32vw;
+    overflow: hidden;
+    margin-left: auto;
+  }
+  button,
+  .tool,
+  select,
+  .switch button {
+    font-size: 12px;
+    padding: 7px;
+    gap: 5px;
+  }
+  section {
+    flex-direction: column;
+  }
+  .pane + .pane {
+    border-top: var(--line);
+  }
+  h3 {
+    padding: 8px 16px;
+  }
+  footer {
+    font-size: 11px;
+    gap: 10px;
+  }
+  article {
+    padding: 15px;
+  }
+}
+
+.sheet {
+  overflow: hidden;
+}
+.cursors {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  font:
+    14px/24px "SFMono-Regular",
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  white-space: pre;
+  tab-size: 2;
+  font-variant-ligatures: none;
+}
+.cursors > span {
+  position: absolute;
+  left: 14px;
+}
+.measure {
+  visibility: hidden;
+}
+.cursors b {
+  border-left: 2px solid currentColor;
+}
