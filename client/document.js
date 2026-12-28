@@ -47,7 +47,7 @@ export class Pad {
     for (const op of Array.from(this.log.values()).sort((a, b) =>
       a.id < b.id ? -1 : 1,
     )) {
-      if (["title", "lang", "mode"].includes(op.field))
+      if (["title", "lang", "mode", "rich", "layouts"].includes(op.field))
         meta[op.field] = op.text;
       else {
         for (const key of op.remove) removed.add(key);

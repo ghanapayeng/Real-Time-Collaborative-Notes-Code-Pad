@@ -29,7 +29,7 @@ const licenses = [
   .join("\n")
   .replaceAll("<", "&lt;");
 const html =
-  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Folio · Shared pad</title><style>' +
+  '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PymSpace · Shared pad</title><style>' +
   css +
   '</style><body><div id="root"></div><template>' +
   licenses +
