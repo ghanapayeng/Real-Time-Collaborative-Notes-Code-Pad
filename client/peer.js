@@ -19,7 +19,12 @@ export function connect(room, actor, receive, update) {
       if (link !== source && link.readyState === "open") link.enqueue(data);
     if (source && data.actor !== actor) receive(data);
   }
-  const send = (payload) => relay({ ...payload, key: token(), actor });
+  let fallback = () => {};
+  const send = (payload) => {
+    const packet = { ...payload, key: token(), actor };
+    relay(packet);
+    fallback(packet);
+  };
   if (bus) bus.onmessage = (e) => relay(e.data, bus);
   function attach(channel) {
     let buffer = "";
@@ -109,11 +114,39 @@ export function connect(room, actor, receive, update) {
         queueQoSZero: false,
       });
       const peers = new Map();
-      async function publish(to, desc) {
+      const active = new Map();
+      const fragments = new Map();
+      const relaySource = {};
+      fallback = async (packet) => {
+        if (!client.connected) return;
+        for (const [remote, last] of active)
+          if (Date.now() - last > 25000) active.delete(remote);
+        if (
+          links.size &&
+          !packet.revision &&
+          !packet.request &&
+          !packet.hello &&
+          [...active.keys()].every(
+            (remote) => peers.get(remote)?.connectionState === "connected",
+          )
+        )
+          return;
+        const encoded = JSON.stringify(packet);
+        const total = Math.ceil(encoded.length / 7000);
+        for (let i = 0; i < total; i++) {
+          await publish(packet.to, null, {
+            id: packet.key,
+            i,
+            total,
+            text: encoded.slice(i * 7000, (i + 1) * 7000),
+          });
+        }
+      };
+      async function publish(to, desc, part) {
         if (!client.connected) return;
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const data = enc.encode(
-          JSON.stringify({ from: actor, to, desc, time: Date.now() }),
+          JSON.stringify({ from: actor, to, desc, part, time: Date.now() }),
         );
         const bytes = await crypto.subtle.encrypt(
           { name: "AES-GCM", iv },
@@ -166,15 +199,16 @@ export function connect(room, actor, receive, update) {
       client.on("message", async (name, payload) => {
         if (name !== topic || payload.length > 64000) return;
         try {
-          const bytes = Uint8Array.from(atob(payload.toString()), (c) =>
-            c.charCodeAt(0),
+          const bytes = Uint8Array.from(
+            atob(new TextDecoder().decode(payload)),
+            (c) => c.charCodeAt(0),
           );
           const decoded = await crypto.subtle.decrypt(
             { name: "AES-GCM", iv: bytes.slice(0, 12) },
             key,
             bytes.slice(12),
           );
-          const { from, to, desc, time } = JSON.parse(
+          const { from, to, desc, part, time } = JSON.parse(
             new TextDecoder().decode(decoded),
           );
           if (
@@ -184,6 +218,39 @@ export function connect(room, actor, receive, update) {
             Math.abs(Date.now() - time) > 120000
           )
             return;
+          active.set(from, Date.now());
+          if (part) {
+            const { id, i, total, text } = part;
+            if (
+              seen.has(id) ||
+              !Number.isInteger(total) ||
+              total < 1 ||
+              total > 2300 ||
+              !Number.isInteger(i) ||
+              i < 0 ||
+              i >= total ||
+              typeof text !== "string"
+            )
+              return;
+            if (!fragments.has(id)) {
+              if (fragments.size >= 64) return;
+              fragments.set(id, new Map());
+              setTimeout(() => fragments.delete(id), 30000);
+            }
+            const parts = fragments.get(id);
+            parts.set(i, text);
+            if (parts.size === total) {
+              fragments.delete(id);
+              const packet = JSON.parse(
+                Array.from({ length: total }, (_, j) => parts.get(j)).join(""),
+              );
+              if (packet.actor === from && packet.key === id) {
+                if (!links.size) update("Encrypted relay");
+                relay(packet, relaySource);
+              }
+            }
+            return;
+          }
           const pc = peers.get(from);
           if (!desc) {
             if (pc) return;
@@ -206,6 +273,7 @@ export function connect(room, actor, receive, update) {
             return update("Sharing unavailable");
           update(links.size ? "Connected" : "Waiting for peers");
           publish();
+          send({ hello: true });
         }),
       );
       client.on("error", () => update("Sharing unavailable"));

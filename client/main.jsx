@@ -1,3 +1,11 @@
+import { readOffice, exportOffice, pages, divider } from "./office.js";
+import {
+  Presentation,
+  FileUp,
+  Users,
+  FileDown,
+  LayoutGrid,
+} from "lucide-react";
 import React, { useState, useRef, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -71,7 +79,19 @@ function cleanURL() {
     history.replaceState(null, "", "#" + id);
   } catch {}
 }
-if (!live) cleanURL();
+function rememberLive() {
+  try {
+    localStorage.setItem("folio.live." + id, "1");
+  } catch {}
+}
+if (live) rememberLive();
+else {
+  try {
+    live = localStorage.getItem("folio.live." + id) === "1";
+  } catch {}
+  if (live) history.replaceState(null, "", "#" + id + "/live");
+  else cleanURL();
+}
 window.onhashchange = () => location.reload();
 try {
   historyLog = JSON.parse(localStorage.getItem(prefix + id) || "[]");
@@ -88,6 +108,15 @@ try {
   me = localStorage.getItem("folio.name") || me;
 } catch {}
 const users = new Map();
+let timer;
+function scheduleSave() {
+  if (!timer)
+    timer = setTimeout(() => {
+      timer = null;
+      save();
+      refresh();
+    }, 250);
+}
 function save() {
   try {
     localStorage.setItem(prefix + id, JSON.stringify(doc.history()));
@@ -111,7 +140,7 @@ function merge(data) {
       caret = [mark, end].map((key) =>
         key ? Math.max(0, doc.ids.indexOf(key) + 1) : 0,
       );
-    save();
+    scheduleSave();
     refresh();
   }
 }
@@ -122,7 +151,15 @@ const transport = connect(
   id,
   actor,
   (msg) => {
-    if (msg.hello) transport.send({ log: doc.history(), name: me, anchor });
+    if (msg.hello || msg.request === actor)
+      transport.send({ log: doc.history(), name: me, anchor, to: msg.actor });
+    if (msg.to && msg.to !== actor) return;
+    if (msg.revision && msg.revision !== doc.revision) {
+      const before = doc.revision;
+      setTimeout(() => {
+        if (before === doc.revision) transport.send({ request: msg.actor });
+      }, 500);
+    }
     if (Array.isArray(msg.log)) merge(msg.log);
     if (msg.left) users.delete(msg.actor);
     else if (typeof msg.name === "string")
@@ -141,23 +178,34 @@ const transport = connect(
 function change(text, field) {
   const op = doc.edit(text, field);
   if (op) {
-    save();
+    scheduleSave();
     transport.send({ log: [op], name: me });
     refresh();
   }
 }
-function presence() {
-  transport.send({ name: me, anchor });
+function presence(check = false) {
+  transport.send({
+    name: me,
+    anchor,
+    revision: check ? doc.revision : undefined,
+  });
 }
 save();
 transport.send({ hello: true, name: me });
 setInterval(() => {
   for (const [key, user] of users)
     if (Date.now() - user.time > 20000) users.delete(key);
-  presence();
+  presence(true);
   refresh();
-}, 6000);
-window.addEventListener("pagehide", () => transport.send({ left: true }));
+}, 4000);
+window.addEventListener("pagehide", () => {
+  save();
+  transport.send({ left: true });
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) save();
+  else transport.send({ hello: true, name: me });
+});
 window.addEventListener("pageshow", () =>
   transport.send({ hello: true, name: me }),
 );
@@ -250,11 +298,16 @@ function App() {
   refresh = () => tick((n) => n + 1);
   const [panel, setPanel] = useState(""),
     [preview, setPreview] = useState(true);
+  const selectionTimer = useRef(null);
   const cursors = useRef(null),
     editor = useRef(null),
     paint = useRef(null),
     lines = useRef(null),
     dialog = useRef(null);
+  const slides = doc.meta.mode === "slides",
+    word = doc.meta.mode === "word",
+    office = slides || word;
+  const [notice, setNotice] = useState("");
   const code = doc.meta.mode === "code",
     lang =
       code && Object.hasOwn(labels, doc.meta.lang)
@@ -265,12 +318,15 @@ function App() {
   const body = doc.body,
     peers = [...users.entries()];
   const html = React.useMemo(
-    () => hl.highlight(body, { language: lang, ignoreIllegals: true }).value,
-    [body, lang],
+    () =>
+      office
+        ? ""
+        : hl.highlight(body, { language: lang, ignoreIllegals: true }).value,
+    [body, lang, office],
   );
   const notes = React.useMemo(
-    () => (!code && preview ? renderNotes(body) : ""),
-    [body, code, preview],
+    () => (!code && !office && preview ? renderNotes(body) : ""),
+    [body, code, preview, office],
   );
   function scroll() {
     const el = editor.current;
@@ -291,7 +347,8 @@ function App() {
   });
   function selection(e) {
     anchor = doc.ids[e.target.selectionEnd - 1] || "";
-    presence();
+    clearTimeout(selectionTimer.current);
+    selectionTimer.current = setTimeout(() => presence(), 90);
   }
   function name() {
     const value = prompt("Display name", me)?.trim().slice(0, 24);
@@ -304,24 +361,77 @@ function App() {
       refresh();
     }
   }
-  function importFile(e) {
+  async function importFile(e) {
     const file = e.target.files[0];
-    if (!file) return;
-    if (body && !confirm("Replace the shared pad with this file?")) return;
-    file.text().then((text) => {
-      const suffix = file.name.split(".").pop();
-      const match = Object.keys(extensions).find(
-        (k) => extensions[k] === suffix,
-      );
-      change(file.name.replace(/\.[^.]+$/, ""), "title");
-      change(match || "markdown", "lang");
-      change(match && match !== "markdown" ? "code" : "notes", "mode");
-      change(text.replace(/\r\n?/g, "\n"));
-    });
     e.target.value = "";
+    if (!file) return;
+    setNotice("Reading " + file.name + "…");
+    try {
+      const ext = file.name.split(".").pop().toLowerCase();
+      const isOffice = ["docx", "pptx", "ppt"].includes(ext);
+      if (
+        !isOffice &&
+        !["txt", "md", "ts", "cpp", "py", "js", "json"].includes(ext)
+      )
+        throw Error(
+          "Choose DOCX, PPT, PPTX, Markdown, text or a supported code file.",
+        );
+      if (!isOffice && file.size > 500000)
+        throw Error("Choose a smaller text file.");
+      const content = (
+        isOffice ? await readOffice(file, ext) : await file.text()
+      ).replace(/\r\n?/g, "\n");
+      if (!content.trim() || content.includes("\0"))
+        throw Error("No editable text found. Try a text-based DOCX or PPTX.");
+      if (content.length > 120000)
+        throw Error("Import up to 120,000 characters at a time.");
+      if (
+        doc.body &&
+        !confirm("Replace the shared text for everyone with " + file.name + "?")
+      ) {
+        setNotice("");
+        return;
+      }
+      const lang =
+        Object.keys(extensions).find((k) => extensions[k] === ext) ||
+        "markdown";
+      change(file.name.replace(/\.[^.]+$/, ""), "title");
+      change(lang, "lang");
+      change(
+        isOffice
+          ? ext === "docx"
+            ? "word"
+            : "slides"
+          : lang === "markdown"
+            ? "notes"
+            : "code",
+        "mode",
+      );
+      change(content);
+      setPreview(true);
+      setNotice(
+        isOffice
+          ? "Text imported. Exports use a new layout. Images and original styling are excluded."
+          : "",
+      );
+    } catch (error) {
+      setNotice("Import failed. " + error.message);
+    }
+  }
+  async function saveFile() {
+    if (!office) return download(lang);
+    try {
+      await exportOffice(
+        body,
+        (doc.meta.title || "Untitled").replace(/[^\w -]/g, "_").slice(0, 80),
+        slides,
+      );
+    } catch (error) {
+      setNotice("Export failed. " + error.message);
+    }
   }
   return (
-    <main>
+    <main className={office ? "office" : ""}>
       <header>
         <button className="brand" onClick={() => setPanel("pads")}>
           <Layers />
@@ -356,6 +466,7 @@ function App() {
               location.hostname === "127.0.0.1"
             ) {
               live = true;
+              rememberLive();
               history.replaceState(null, "", "#" + id + "/live");
               transport.start();
             }
@@ -368,9 +479,23 @@ function App() {
       </header>
       <nav>
         <div className="switch">
-          <button aria-pressed={!code} onClick={() => change("notes", "mode")}>
+          <button
+            aria-pressed={!code && !office}
+            onClick={() => change("notes", "mode")}
+          >
             <NotebookPen />
             Notes
+          </button>
+          <button aria-pressed={word} onClick={() => change("word", "mode")}>
+            <FileText />
+            Document
+          </button>
+          <button
+            aria-pressed={slides}
+            onClick={() => change("slides", "mode")}
+          >
+            <Presentation />
+            Slides
           </button>
           <button aria-pressed={code} onClick={() => change("code", "mode")}>
             <Code2 />
@@ -396,21 +521,64 @@ function App() {
           </button>
         )}
         <label className="tool" title="Import file">
-          <FolderOpen />
-          <input hidden type="file" onChange={importFile} />
+          <FileUp /> Import
+          <input
+            hidden
+            accept=".docx,.pptx,.ppt,.txt,.md,.js,.ts,.py,.cpp,.json"
+            type="file"
+            onChange={importFile}
+          />
         </label>
-        <button
-          onClick={() => download(lang)}
-          aria-label="Download"
-          title="Download"
-        >
-          <Download />
+        <button onClick={saveFile} aria-label="Download" title="Download">
+          <Download /> {slides ? "PPTX" : word ? "DOCX" : "Export"}
         </button>
       </nav>
+      {notice && (
+        <div role="status" className="notice">
+          {notice}
+          <button onClick={() => setNotice("")}>
+            <X />
+          </button>
+        </div>
+      )}
       <section>
+        <aside>
+          <button onClick={() => setPanel("pads")}>
+            <LayoutGrid />
+            My pads
+          </button>
+          <h4>Recent</h4>
+          {Object.entries(recent)
+            .sort((a, b) => b[1].time - a[1].time)
+            .slice(0, 6)
+            .map(([key, r]) => (
+              <a
+                className={key === id ? "current" : ""}
+                href={"#" + key}
+                key={key}
+              >
+                <FileText />
+                <span>
+                  {key === id ? doc.meta.title || "Untitled pad" : r.title}
+                </span>
+              </a>
+            ))}
+          <div className="space" />
+          <h4>People · {1 + peers.length}</h4>
+          <button onClick={name}>
+            <em>{me.slice(0, 1)}</em>
+            {me} · You
+          </button>
+          {peers.map(([k, u]) => (
+            <div className="guest" key={k}>
+              <em>{u.name.slice(0, 1)}</em>
+              {u.name}
+            </div>
+          ))}
+        </aside>
         <div className="pane">
           <h3>
-            {labels[lang]}{" "}
+            {slides ? "Slide outline" : word ? "Document" : labels[lang]}{" "}
             <span>
               {peers.map(([key, u]) => (
                 <small key={key}>
@@ -423,6 +591,25 @@ function App() {
               ))}
             </span>
           </h3>
+          {slides && (
+            <div className="guide">
+              Start each slide with a title. Separate slides with --- on its own
+              line.
+              <button
+                onClick={() => {
+                  change(body + divider + "New slide");
+                  editor.current.focus();
+                  editor.current.setSelectionRange(
+                    doc.body.length,
+                    doc.body.length,
+                  );
+                }}
+              >
+                <Plus />
+                Slide
+              </button>
+            </div>
+          )}
           <div className="work">
             <pre className="numbers" ref={lines}>
               {body
@@ -457,7 +644,7 @@ function App() {
                 })}
               </div>
               <textarea
-                wrap="off"
+                wrap={office ? "soft" : "off"}
                 id="editor"
                 aria-label="Pad editor"
                 ref={editor}
@@ -467,7 +654,15 @@ function App() {
                 value={body}
                 onScroll={scroll}
                 onSelect={selection}
-                placeholder={code ? "Start coding…" : "Write your notes here…"}
+                placeholder={
+                  word
+                    ? "Start writing your document…"
+                    : slides
+                      ? "Slide title and key points…"
+                      : code
+                        ? "Start coding…"
+                        : "Write your notes here…"
+                }
                 onChange={(e) => {
                   change(e.target.value);
                   selection(e);
@@ -486,7 +681,7 @@ function App() {
                   }
                   if ((e.ctrlKey || e.metaKey) && e.key === "s") {
                     e.preventDefault();
-                    download(lang);
+                    saveFile();
                   }
                 }}
               />
@@ -495,14 +690,48 @@ function App() {
         </div>
         {!code && preview && (
           <div className="pane">
-            <h3>Preview</h3>
-            {body ? (
+            <h3>{slides ? "Slide deck" : word ? "Page preview" : "Preview"}</h3>
+            {slides && body ? (
+              <article className="deck">
+                {pages(body).map((page, i) => {
+                  const [heading, ...rest] = page.split("\n");
+                  return (
+                    <div key={i} className="slide">
+                      <small>SLIDE {String(i + 1).padStart(2, "0")}</small>
+                      <h1>{heading}</h1>
+                      {rest.join("\n")}
+                    </div>
+                  );
+                })}
+              </article>
+            ) : word && body ? (
+              <article className="paper">
+                <div>{body}</div>
+              </article>
+            ) : body ? (
               <article dangerouslySetInnerHTML={{ __html: notes }} />
             ) : (
               <article className="blank">
                 <FileText />
-                <b>Markdown preview</b>
-                <p>Headings, lists and code will appear here as you type.</p>
+                <b>
+                  {slides
+                    ? "Build your deck"
+                    : word
+                      ? "Write together"
+                      : "Start a shared pad"}
+                </b>
+                <p>Write here or import text from Word and PowerPoint.</p>
+                <label className="tool upload">
+                  <FileUp />
+                  Import DOCX, PPTX or PPT
+                  <input
+                    type="file"
+                    hidden
+                    accept=".docx,.pptx,.ppt"
+                    onChange={importFile}
+                  />
+                </label>
+                <small>Text only · up to 25 MB</small>
               </article>
             )}
           </div>
@@ -513,7 +742,7 @@ function App() {
           {saved ? (
             <>
               <Check />
-              Saved in browser
+              {timer ? "Saving…" : "Saved in browser"}
             </>
           ) : (
             "Not saved · Download a copy"
@@ -522,6 +751,7 @@ function App() {
         <span>{users.size + 1} here</span>
         {live && <span>{status}</span>}
         <span className="space" />
+        {body.trim() ? body.trim().split(/\s+/).length : 0} words ·{" "}
         {body.length} chars
       </footer>
       <dialog ref={dialog} onCancel={() => setPanel("")}>

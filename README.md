@@ -9,6 +9,12 @@ Open **client/index.html** in a modern desktop browser. It includes the complete
 - Use the folder to import a text file. Download or Ctrl/Cmd+S saves the current text, including offline edits.
 - The browser stores pad history in localStorage. Clearing site data, using private browsing, moving the HTML file or changing origins can make saved work unavailable. Local file storage and communication between file tabs vary by browser. Download valuable work regularly. If storage fills, the footer tells you to download a copy.
 
+## Documents and slides
+
+Use Import to extract editable text from DOCX, PPTX or legacy PPT. Everyone in a shared pad can edit the same text. In Slides mode put --- on its own line between slides. The first line is the title. Export creates a fresh DOCX or PPTX. Original images, tables, animations, styling and exact slide layouts are not preserved. Legacy PPT extraction is best effort and can miss or reorder text. Keep original files. Import limits are 25 MB and 120,000 characters. Legacy PPT reading and PPTX export load CFB and PptxGenJS from jsDelivr.
+
+Clear removes the characters visible to the editor. Concurrent additions can survive. Clearing does not erase the history. Update all open tabs before sharing with this version.
+
 ## Collaboration
 
 For reliable tab sharing, serve the single HTML file at a consistent HTTPS address or on localhost. For example, run `python3 -m http.server 5173 --bind 127.0.0.1 --directory client` from the project root and open http://127.0.0.1:5173. This only serves files. It does not store edits. For static hosting upload just index.html.
@@ -17,7 +23,7 @@ Open [Folio on GitHub Pages](https://ghanapayeng.github.io/Real-Time-Collaborati
 
 Anyone with the link can edit and receive all history, including deleted text. Only share with trusted collaborators. A new device needs an online peer with the document. There is no database or permanent cloud copy.
 
-Live mode loads MQTT.js from jsDelivr and exchanges encrypted WebRTC setup messages through HiveMQ’s public broker. Google STUN helps peers connect. Edits use direct WebRTC channels. Public services can be unavailable and some networks require a TURN relay, which is not configured.
+Live mode loads MQTT.js from jsDelivr and exchanges encrypted WebRTC setup messages through HiveMQ’s public broker. Google STUN helps peers connect. Edits use direct WebRTC channels when available. Encrypted messages can also pass through the public broker for fallback and history repair. Public services can be unavailable and some networks require a TURN relay, which is not configured.
 
 ## GitHub Pages
 

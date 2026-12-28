@@ -20,6 +20,7 @@ const licenses = [
   "vendor/dompurify/LICENSE",
   "vendor/highlight.js/LICENSE",
   "node_modules/lucide-react/LICENSE",
+  "node_modules/fflate/LICENSE",
   "node_modules/react/LICENSE",
   "node_modules/react-dom/LICENSE",
   "node_modules/scheduler/LICENSE",

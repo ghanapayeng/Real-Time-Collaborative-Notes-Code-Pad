@@ -2,11 +2,20 @@
 // so a later insertion at a given caret precedes the existing suffix.
 export class Pad {
   clock = 0;
+  fingerprint = 0;
+  remember(op) {
+    this.log.set(op.id, op);
+    let hash = 2166136261;
+    for (const ch of op.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+    this.fingerprint ^= hash;
+  }
+  get revision() {
+    return this.log.size + "-" + this.fingerprint;
+  }
   log = new Map();
   constructor(actor, history = []) {
     this.actor = actor;
-    this.merge(history);
-    this.render();
+    if (!this.merge(history)) this.render();
   }
   merge(entries) {
     let changed = false;
@@ -25,7 +34,7 @@ export class Pad {
       )
         continue;
       this.clock = Math.max(this.clock, Number(op.id.slice(0, 15)));
-      this.log.set(op.id, op);
+      this.remember(op);
       changed = true;
     }
     if (changed) this.render();
@@ -42,6 +51,21 @@ export class Pad {
         meta[op.field] = op.text;
       else {
         for (const key of op.remove) removed.add(key);
+        if (Array.isArray(op.ranges))
+          for (const range of op.ranges) {
+            if (!Array.isArray(range)) continue;
+            const [source, a, b] = range;
+            const origin = this.log.get(source);
+            if (
+              !origin ||
+              !Number.isInteger(a) ||
+              !Number.isInteger(b) ||
+              a < 0 ||
+              b > origin.text.length
+            )
+              continue;
+            for (let j = a; j < b; j++) removed.add(source + ":" + j);
+          }
         let parent = op.after;
         for (let i = 0; i < op.text.length; i++) {
           const id = op.id + ":" + i;
@@ -86,7 +110,31 @@ export class Pad {
       remove: field ? [] : this.ids.slice(start, old.length - end),
       text: text.slice(start, text.length - end),
     };
-    this.merge([op]);
+    if (op.remove.length > 128) {
+      const ranges = [];
+      for (const key of op.remove) {
+        const [source, index] = key.split(":");
+        const last = ranges.at(-1);
+        if (last && last[0] === source && last[2] === +index) last[2]++;
+        else ranges.push([source, +index, +index + 1]);
+      }
+      if (ranges.length * 2 < op.remove.length) {
+        op.ranges = ranges;
+        op.remove = [];
+      }
+    }
+    this.remember(op);
+    if (field) this.meta[field] = text;
+    else {
+      const inserted = Array.from(
+        { length: op.text.length },
+        (_, i) => op.id + ":" + i,
+      );
+      this.ids = this.ids
+        .slice(0, start)
+        .concat(inserted, this.ids.slice(old.length - end));
+      this.body = text;
+    }
     return op;
   }
   history() {
