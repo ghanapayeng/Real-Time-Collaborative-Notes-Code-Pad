@@ -17,7 +17,7 @@ import {
   Check,
 } from "lucide-react";
 import { Pad } from "./document.js";
-import { connect, token, roomURL, parseCode } from "./peer.js";
+import { connect, token, roomURL } from "./peer.js";
 import { marked } from "./vendor/marked/lib/marked.esm.js";
 import clean from "./vendor/dompurify/dist/purify.es.mjs";
 import hl from "./vendor/highlight.js/lib/core.js";
@@ -54,7 +54,8 @@ const extensions = {
 };
 const actor = token(),
   prefix = "folio.v1.";
-let [id, invitation] = location.hash.slice(1).split("/invite/");
+let [id, mode] = location.hash.slice(1).split("/");
+let live = mode === "live" && /^[a-f0-9]{24}$/.test(id);
 let saved = true,
   historyLog = [],
   recent = {};
@@ -70,7 +71,7 @@ function cleanURL() {
     history.replaceState(null, "", "#" + id);
   } catch {}
 }
-if (!invitation) cleanURL();
+if (!live) cleanURL();
 window.onhashchange = () => location.reload();
 try {
   historyLog = JSON.parse(localStorage.getItem(prefix + id) || "[]");
@@ -197,125 +198,57 @@ function renderNotes(body) {
   wrap.append(fragment);
   return wrap.innerHTML;
 }
-function Pair({ close }) {
-  const [input, setInput] = useState(invitation || ""),
-    [out, setOut] = useState(""),
-    [busy, setBusy] = useState(false),
-    [msg, setMsg] = useState(""),
-    [phase, setPhase] = useState(invitation ? "join" : "start");
-  async function go(create) {
-    setBusy(true);
-    setMsg("");
-    status = "";
-    try {
-      const data = create ? null : parseCode(input);
-      if (data?.type === "offer" && data.room !== id) {
-        location.href =
-          roomURL(data.room) +
-          "/invite/" +
-          input.trim().split("/invite/").pop();
-        return;
-      }
-      const result = await transport.pair(data);
-      setOut(result);
-      setInput("");
-      setPhase(create ? "invite" : result ? "reply" : "waiting");
-      invitation = "";
-      cleanURL();
-    } catch {
-      setMsg(
-        "Could not use this code. Check the full text or create a new invite.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  const startSharing = async () => {
-    setBusy(true); setMsg("");
-    try { await transport.pair(null); setPhase("waiting"); setOut(""); }
-    catch { setMsg("Could not start a peer connection. Check the browser connection."); }
-    finally { setBusy(false); }
-  };
-  async function copy(value) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setMsg("Copied to clipboard");
-    } catch {
-      setMsg("Select the text and copy it manually.");
-    }
-  }
+if (live) transport.start();
+function Pair() {
+  const [msg, setMsg] = useState("");
+  const url = roomURL(id) + "/live";
+  if (!live)
+    return (
+      <>
+        <h2>Share this pad</h2>
+        <p>
+          Open Folio on GitHub Pages to share across devices. Download your
+          local pad and import it there first.
+        </p>
+      </>
+    );
   return (
     <>
       <h2>Share this pad</h2>
       <p>
-        Share this link. Anyone who opens it can join while the pad is open.
-        Both browsers must stay online. No account or database is used.
+        Anyone with this link can edit and receive the full history, including
+        deleted text. Keep this tab open until they connect.
       </p>
-      {phase === "start" && (
-        <>
-          <button className="primary wide" disabled={busy} onClick={startSharing}>
-            Start sharing this pad
-          </button>
-          <button className="wide" onClick={() => copy(roomURL(id))}>
-            <Copy />
-            Copy pad link
-          </button>
-          <button
-            className="primary wide"
-            disabled={busy}
-            onClick={() => go(true)}
-          >
-            Manual connection invite
-          </button>
-          <button className="wide" onClick={() => setPhase("join")}>
-            I have an invite
-          </button>
-        </>
-      )}
-      {out && (
-        <>
-          <label>
-            {phase === "invite"
-              ? "1. Send this invite privately"
-              : "Send this reply to the host"}
-          </label>
-          <textarea readOnly onFocus={(e) => e.target.select()} value={out} />
-          <button onClick={() => copy(out)}>
-            <Copy />
-            Copy {phase === "invite" ? "invite" : "reply"}
-          </button>
-        </>
-      )}
-      {["invite", "join"].includes(phase) && (
-        <>
-          <label>
-            {phase === "invite"
-              ? "2. Paste their reply"
-              : "Paste the invitation"}
-          </label>
-          <textarea value={input} onChange={(e) => setInput(e.target.value)} />
-          <button
-            className="primary wide"
-            disabled={busy || !input}
-            onClick={() => go(false)}
-          >
-            {phase === "invite" ? "Connect" : "Generate reply"}
-          </button>
-        </>
-      )}
+      <textarea
+        aria-label="Pad link"
+        readOnly
+        value={url}
+        onFocus={(e) => e.target.select()}
+      />
+      <button
+        className="primary wide"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            setMsg("Copied");
+          } catch {
+            setMsg("Select the link and copy it manually.");
+          }
+        }}
+      >
+        <Copy />
+        Copy pad link
+      </button>
       <p aria-live="polite">
-        {busy
-          ? "Preparing connection…"
-          : status || msg || (phase === "waiting" ? "Connecting…" : "")}
+        {msg} {status}
       </p>
-      {status === "Connected" && <button onClick={close}>Done</button>}
     </>
   );
 }
 function App() {
   const [, tick] = useState(0);
   refresh = () => tick((n) => n + 1);
-  const [panel, setPanel] = useState(invitation ? "share" : ""),
+  const [panel, setPanel] = useState(""),
     [preview, setPreview] = useState(true);
   const cursors = useRef(null),
     editor = useRef(null),
@@ -417,7 +350,15 @@ function App() {
         <button
           className="primary"
           onClick={() => {
-            status = "";
+            if (
+              location.protocol === "https:" ||
+              location.hostname === "localhost" ||
+              location.hostname === "127.0.0.1"
+            ) {
+              live = true;
+              history.replaceState(null, "", "#" + id + "/live");
+              transport.start();
+            }
             setPanel("share");
           }}
         >
@@ -579,6 +520,7 @@ function App() {
           )}
         </span>
         <span>{users.size + 1} here</span>
+        {live && <span>{status}</span>}
         <span className="space" />
         {body.length} chars
       </footer>

@@ -3,17 +3,6 @@ export const token = () =>
     b.toString(16).padStart(2, "0"),
   ).join("");
 export const roomURL = (id) => location.href.split("#")[0] + "#" + id;
-export function parseCode(input) {
-  const encoded = input.trim().split("/invite/").pop();
-  const value = JSON.parse(atob(encoded));
-  if (
-    !/^[a-f0-9]{24}$/.test(value.room) ||
-    !["offer", "answer"].includes(value.type) ||
-    typeof value.sdp !== "string"
-  )
-    throw Error("Invalid invite or reply");
-  return value;
-}
 export function connect(room, actor, receive, update) {
   const bus =
     typeof BroadcastChannel === "function"
@@ -21,43 +10,6 @@ export function connect(room, actor, receive, update) {
       : null;
   const seen = new Set(),
     links = new Set();
-  let pending;
-  const signal = typeof WebSocket === "function" ? new WebSocket("wss://broker.hivemq.com:8884/mqtt") : null;
-  const topic = "folio/v1/" + room;
-  let joined = false;
-  let localOffer = null;
-  const signalingQueue = [];
-  if (signal) {
-    signal.onopen = () => {
-      signal.send(JSON.stringify({type:"subscribe",topics:[topic]}));
-      joined = true;
-      update("Waiting for peers");
-      while(signalingQueue.length) signal.send(signalingQueue.shift());
-      if(localOffer) publishOffer(localOffer);
-    };
-    signal.onmessage = async event => {
-      try {
-        const packet=JSON.parse(event.data);
-        if(packet.topic!==topic || !packet.payload) return;
-        const msg=JSON.parse(packet.payload);
-        if(msg.actor===actor || !msg.desc) return;
-        if(msg.type==='offer' && !pending){
-          const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-          pending=pc; pc.ondatachannel=e=>attach(e.channel);
-          await pc.setRemoteDescription(msg.desc);
-          await pc.setLocalDescription(await pc.createAnswer());
-          await waitIce(pc);
-          signal.send(JSON.stringify({type:'publish',topic,payload:JSON.stringify({actor,type:'answer',desc:pc.localDescription.toJSON()})}));
-        } else if(msg.type==='answer' && pending?.signalingState==='have-local-offer') await pending.setRemoteDescription(msg.desc);
-      } catch {}
-    };
-    signal.onclose=()=>update('Local editing · signaling unavailable');
-  }
-  function publishOffer(desc){
-    const wire=JSON.stringify({type:'publish',topic,payload:JSON.stringify({actor,type:'offer',desc})});
-    if(signal?.readyState===WebSocket.OPEN)signal.send(wire);else signalingQueue.push(wire);
-  }
-  function waitIce(pc){return pc.iceGatheringState==='complete'?Promise.resolve():new Promise(resolve=>{const timeout=setTimeout(resolve,4000);pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timeout);resolve()}}})}
   function relay(data, source) {
     if (!data || typeof data.key !== "string" || seen.has(data.key)) return;
     seen.add(data.key);
@@ -116,50 +68,153 @@ export function connect(room, actor, receive, update) {
     };
     channel.onclose = () => {
       links.delete(channel);
-      update("Peer disconnected");
+      update(links.size ? "Connected" : "Waiting for peers");
     };
   }
-  async function pair(code) {
-    if(!code){
-      const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-      pending=pc;attach(pc.createDataChannel('pad'));
-      await pc.setLocalDescription(await pc.createOffer()); await waitIce(pc);
-      localOffer=pc.localDescription.toJSON(); if(joined)publishOffer(localOffer);
-      return '';
-    }
-    if (code && code.room !== room)
-      throw Error("Open the invitation in the correct pad.");
-    if (code?.type === "answer") {
-      if (!pending || pending.signalingState !== "have-local-offer")
-        throw Error("Create an invite first.");
-      await pending.setRemoteDescription(code);
-      return "";
-    }
-    if (pending?.signalingState === "have-local-offer") pending.close();
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-    });
-    pending = pc;
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed") {
-        pc.close();
-        update("Connection failed. Try another network or a new invite.");
+  let started = false;
+  async function start() {
+    if (started) return;
+    started = true;
+    update("Finding peers…");
+    try {
+      const enc = new TextEncoder();
+      const digest = async (value) =>
+        new Uint8Array(
+          await crypto.subtle.digest("SHA-256", enc.encode(value)),
+        );
+      const topic =
+        "folio/v2/" +
+        Array.from(await digest("topic:" + room), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("");
+      const key = await crypto.subtle.importKey(
+        "raw",
+        await digest("signal:" + room),
+        "AES-GCM",
+        false,
+        ["encrypt", "decrypt"],
+      );
+      if (!window.mqtt)
+        await new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src =
+            "https://cdn.jsdelivr.net/npm/mqtt@5.10.4/dist/mqtt.min.js";
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.append(script);
+        });
+      const client = window.mqtt.connect("wss://broker.hivemq.com:8884/mqtt", {
+        reconnectPeriod: 4000,
+        connectTimeout: 12000,
+        queueQoSZero: false,
+      });
+      const peers = new Map();
+      async function publish(to, desc) {
+        if (!client.connected) return;
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const data = enc.encode(
+          JSON.stringify({ from: actor, to, desc, time: Date.now() }),
+        );
+        const bytes = await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          key,
+          data,
+        );
+        client.publish(
+          topic,
+          btoa(String.fromCharCode(...iv, ...new Uint8Array(bytes))),
+        );
       }
-    };
-    if (code) {
-      pc.ondatachannel = (e) => attach(e.channel);
-      await pc.setRemoteDescription(code);
-    } else attach(pc.createDataChannel("pad"));
-    await pc.setLocalDescription(
-      code ? await pc.createAnswer() : await pc.createOffer(),
-    );
-    await waitIce(pc);
-    const result = btoa(
-      JSON.stringify({ ...pc.localDescription.toJSON(), room }),
-    );
-    return code || location.protocol === "file:"
-      ? result
-      : roomURL(room) + "/invite/" + result;
+      function drop(remote, pc) {
+        if (peers.get(remote) === pc) peers.delete(remote);
+        pc.close();
+      }
+      async function negotiate(remote, offer) {
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+        });
+        peers.set(remote, pc);
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === "failed") drop(remote, pc);
+        };
+        setTimeout(() => {
+          if (pc.connectionState !== "connected") drop(remote, pc);
+        }, 30000);
+        let sent = false;
+        const signal = () => {
+          if (sent || !pc.localDescription || peers.get(remote) !== pc) return;
+          sent = true;
+          publish(remote, pc.localDescription.toJSON());
+        };
+        pc.onicecandidate = (e) => {
+          if (!e.candidate) signal();
+        };
+        try {
+          if (offer) {
+            pc.ondatachannel = (e) => attach(e.channel);
+            await pc.setRemoteDescription(offer);
+          } else attach(pc.createDataChannel("pad"));
+          await pc.setLocalDescription(
+            offer ? await pc.createAnswer() : await pc.createOffer(),
+          );
+          if (pc.iceGatheringState === "complete") signal();
+          else setTimeout(signal, 5000);
+        } catch {
+          drop(remote, pc);
+        }
+      }
+      client.on("message", async (name, payload) => {
+        if (name !== topic || payload.length > 64000) return;
+        try {
+          const bytes = Uint8Array.from(atob(payload.toString()), (c) =>
+            c.charCodeAt(0),
+          );
+          const decoded = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: bytes.slice(0, 12) },
+            key,
+            bytes.slice(12),
+          );
+          const { from, to, desc, time } = JSON.parse(
+            new TextDecoder().decode(decoded),
+          );
+          if (
+            from === actor ||
+            !/^[a-f0-9]{24}$/.test(from) ||
+            (to && to !== actor) ||
+            Math.abs(Date.now() - time) > 120000
+          )
+            return;
+          const pc = peers.get(from);
+          if (!desc) {
+            if (pc) return;
+            if (actor < from) await negotiate(from);
+            else if (!to) await publish(from);
+          } else if (desc.type === "offer" && from < actor && !pc)
+            await negotiate(from, desc);
+          else if (
+            desc.type === "answer" &&
+            pc?.signalingState === "have-local-offer"
+          )
+            await pc.setRemoteDescription(desc);
+        } catch {
+          /* Ignore unrelated or invalid public broker traffic. */
+        }
+      });
+      client.on("connect", () =>
+        client.subscribe(topic, (err, grants) => {
+          if (err || grants?.[0]?.qos === 128)
+            return update("Sharing unavailable");
+          update(links.size ? "Connected" : "Waiting for peers");
+          publish();
+        }),
+      );
+      client.on("error", () => update("Sharing unavailable"));
+      client.on("offline", () => update("Reconnecting…"));
+      setInterval(() => publish(), 10000);
+    } catch {
+      started = false;
+      update("Sharing unavailable");
+    }
   }
-  return { send, pair };
+  return { send, start };
 }

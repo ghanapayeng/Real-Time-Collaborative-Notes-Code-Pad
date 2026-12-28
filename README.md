@@ -13,12 +13,15 @@ Open **client/index.html** in a modern desktop browser. It includes the complete
 
 For reliable tab sharing, serve the single HTML file at a consistent HTTPS address or on localhost. For example, run `python3 -m http.server 5173 --bind 127.0.0.1 --directory client` from the project root and open http://127.0.0.1:5173. This only serves files. It does not store edits. For static hosting upload just index.html.
 
-1. Same browser profile and origin: open the link from **Share → Copy same-browser link** in another tab. Tabs use BroadcastChannel and browser storage.
-2. Separate devices: both people open Folio. The host chooses **Share → Create device invite** and sends the full invite privately. Keep the host dialog open. Invite and reply codes contain network connection details.
-3. The guest chooses **Share → I have an invite**, pastes the invite and opens the matching pad if prompted. With a hosted URL the guest can open the invite directly. Choose **Generate reply** and send the reply back.
-4. The host pastes the reply and clicks **Connect**. Keep both pages open. Repeat with a fresh invite for each additional peer or after a disconnected session. Peers exchanging history must be online together. There is no cloud copy or always-on room.
+Open [Folio on GitHub Pages](https://ghanapayeng.github.io/Real-Time-Collaborative-Notes-Code-Pad/). Choose **Share → Copy pad link**. A guest opens that URL to join automatically. Keep a browser with the pad open until the guest connects. Reopen the shared URL to reconnect. Local files and hosted pads have separate browser storage.
 
-WebRTC uses a public Google STUN endpoint for network discovery during pairing. There is no TURN relay. Some networks block direct connections. Edits travel between browsers over data channels. A peer receives the full edit history, including deleted content. Share pads with trusted collaborators. Start a new pad with a clean text export if earlier history should stay private.
+Anyone with the link can edit and receive all history, including deleted text. Only share with trusted collaborators. A new device needs an online peer with the document. There is no database or permanent cloud copy.
+
+Live mode loads MQTT.js from jsDelivr and exchanges encrypted WebRTC setup messages through HiveMQ’s public broker. Google STUN helps peers connect. Edits use direct WebRTC channels. Public services can be unavailable and some networks require a TURN relay, which is not configured.
+
+## GitHub Pages
+
+Publish from main at / (root). The root page forwards to client/ with the room fragment intact. Rebuild and commit client/index.html with source changes.
 
 ## Source and build
 
