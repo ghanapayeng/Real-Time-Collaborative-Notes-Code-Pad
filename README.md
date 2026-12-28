@@ -10,7 +10,7 @@ Choose PymSpace to create a blank workspace, open the example or revisit a local
 
 - Notes supports rich text, lists, inline images and tables. Export PDF uses browser printing. Word and Markdown downloads contain text without the rich layout.
 - Slides supports text editing, duplication, reordering, backgrounds, layout presets and presentation view. Shape tools insert symbols. DOCX, PPTX and legacy PPT import extract text. PPTX export rebuilds a simple deck.
-- Source tabs support syntax highlighting and ZIP export. JavaScript and Python run on demand in an isolated browser worker. Python loads Pyodide from jsDelivr. No remote compiler is provisioned.
+- Source tabs support syntax highlighting and ZIP export. JavaScript and Python run on demand in an isolated browser worker. Python loads Pyodide from jsDelivr. C, C++ and Java support optional online compilation with Wandbox. Run online asks before transmitting the selected source and stdin. This requires internet access and availability of the third-party service. Use Main.java with a public Main class for Java.
 - Collaboration uses WebRTC and encrypted MQTT relay messages. The broker and optional Office runtimes require network access. There is no persistent cloud database or centralized access control.
 
 ## Build

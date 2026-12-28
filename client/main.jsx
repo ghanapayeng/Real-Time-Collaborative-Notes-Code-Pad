@@ -31,6 +31,8 @@ import clean from "./vendor/dompurify/dist/purify.es.mjs";
 import hl from "./vendor/highlight.js/lib/core.js";
 import javascript from "./vendor/highlight.js/lib/languages/javascript.js";
 import typescript from "./vendor/highlight.js/lib/languages/typescript.js";
+import c from "./vendor/highlight.js/lib/languages/c.js";
+import java from "./vendor/highlight.js/lib/languages/java.js";
 import cpp from "./vendor/highlight.js/lib/languages/cpp.js";
 import python from "./vendor/highlight.js/lib/languages/python.js";
 import json from "./vendor/highlight.js/lib/languages/json.js";
@@ -38,6 +40,8 @@ import markdown from "./vendor/highlight.js/lib/languages/markdown.js";
 for (const [name, grammar] of Object.entries({
   javascript,
   typescript,
+  c,
+  java,
   cpp,
   python,
   json,
@@ -48,6 +52,8 @@ const labels = {
   javascript: "JavaScript",
   typescript: "TypeScript",
   python: "Python",
+  c: "C",
+  java: "Java",
   cpp: "C++",
   json: "JSON",
   markdown: "Markdown",
@@ -55,6 +61,8 @@ const labels = {
 const extensions = {
   javascript: "js",
   typescript: "ts",
+  c: "c",
+  java: "java",
   cpp: "cpp",
   python: "py",
   json: "json",
@@ -334,6 +342,8 @@ const langs = {
   py: "python",
   js: "javascript",
   ts: "typescript",
+  c: "c",
+  java: "java",
   cpp: "cpp",
   json: "json",
   md: "markdown",
@@ -392,9 +402,22 @@ function App() {
   const filename = file || files[0],
     key = "file:" + filename,
     source = doc.page(key).body;
-  const lang = langs[filename.split(".").pop()] || "javascript";
+  const lang = langs[filename.split(".").pop().toLowerCase()] || "plaintext";
+  const remote = ["c", "cpp", "java"].includes(lang);
+  const runnable = remote || ["python", "javascript"].includes(lang);
+  React.useEffect(() => {
+    setOutput("");
+    return () => {
+      worker.current?.terminate();
+      worker.current = null;
+      busy(false);
+    };
+  }, [filename]);
   const highlighted = React.useMemo(
-    () => hl.highlight(source, { language: lang, ignoreIllegals: true }).value,
+    () =>
+      lang === "plaintext"
+        ? source.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+        : hl.highlight(source, { language: lang, ignoreIllegals: true }).value,
     [source, lang],
   );
   const deckText = doc.page("slides").body;
@@ -603,15 +626,101 @@ function App() {
       go(2, focus);
     }
   }
+  async function compileOnline() {
+    if (!source.trim()) {
+      setNotice("Add source code before compiling.");
+      return;
+    }
+    if (
+      !confirm(
+        "Send " +
+          filename +
+          " and standard input to Wandbox (wandbox.org) for compilation? Only continue if the code and input are safe to share.",
+      )
+    )
+      return;
+    const controller = new AbortController();
+    const job = { terminate: () => controller.abort() };
+    worker.current = job;
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    busy(true);
+    setTerminal(true);
+    setOutput("Finding a " + labels[lang] + " compiler…");
+    try {
+      const endpoint = "https://wandbox.org/api/";
+      const request = async (path, options = {}) => {
+        const response = await fetch(endpoint + path, {
+          ...options,
+          signal: controller.signal,
+          credentials: "omit",
+        });
+        if (!response.ok)
+          throw Error("Compiler service returned HTTP " + response.status);
+        return response.json();
+      };
+      const list = await request("list.json");
+      const candidates = list.filter(
+        (item) => item.language?.toLowerCase() === labels[lang].toLowerCase(),
+      );
+      const compiler =
+        candidates.find(
+          (item) => !/(head|trunk|experimental)/i.test(item.name),
+        ) || candidates[0];
+      if (!compiler) throw Error("No " + labels[lang] + " compiler available.");
+      setOutput("Compiling with " + compiler.name + "…");
+      const result = await request("compile.json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          compiler: compiler.name,
+          code: source,
+          stdin,
+          save: false,
+        }),
+      });
+      if (worker.current === job)
+        setOutput(
+          [
+            compiler.name,
+            result.compiler_message || result.compiler_output,
+            result.compiler_message ? null : result.compiler_error,
+            result.program_message || result.program_output,
+            result.program_message ? null : result.program_error,
+            result.signal,
+            result.status != null ? "Exit code " + result.status : result.error,
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 100000),
+        );
+    } catch (error) {
+      if (worker.current === job)
+        setOutput(
+          controller.signal.aborted
+            ? "Compilation timed out."
+            : "Wandbox unavailable. " +
+                error.message +
+                " — you can still export your source.",
+        );
+    } finally {
+      clearTimeout(timeout);
+      if (worker.current === job) {
+        busy(false);
+        worker.current = null;
+      }
+    }
+  }
   function run() {
     if (running) {
       worker.current?.terminate();
+      worker.current = null;
       busy(false);
       setOutput("Stopped");
       return;
     }
-    if (!["python", "javascript"].includes(lang)) {
-      setNotice("Browser execution supports Python and JavaScript.");
+    if (remote) return compileOnline();
+    if (!runnable) {
+      setNotice("Select C, C++, Java, Python or JavaScript to run.");
       return;
     }
     setTerminal(true);
@@ -624,6 +733,7 @@ function App() {
       clearTimeout(timer);
       w.terminate();
       if (worker.current === w) {
+        worker.current = null;
         busy(false);
         setOutput(s);
       }
@@ -898,7 +1008,7 @@ function App() {
               ref={upload}
               hidden
               type="file"
-              accept=".docx,.pptx,.ppt,.txt,.md,.js,.cpp,.ts,.py,.json,image/*"
+              accept=".docx,.pptx,.ppt,.txt,.md,.js,.c,.java,.cpp,.ts,.py,.json,image/*"
               onChange={(e) => {
                 loadFile(e.target.files[0]);
                 e.target.value = "";
@@ -1070,8 +1180,19 @@ function App() {
               onChange={(e) => {
                 const n =
                   files.find(
-                    (f) => langs[f.split(".").pop()] === e.target.value,
-                  ) || "main." + extensions[e.target.value];
+                    (f) =>
+                      langs[f.split(".").pop().toLowerCase()] ===
+                      e.target.value,
+                  ) ||
+                  (e.target.value === "java"
+                    ? "Main.java"
+                    : "main." + extensions[e.target.value]);
+                const starter = {
+                  c: '#include <stdio.h>\n\nint main(void) {\n    printf("Hello, PymSpace!\\n");\n    return 0;\n}\n',
+                  java: 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, PymSpace!");\n    }\n}\n',
+                };
+                if (!files.includes(n) && starter[e.target.value])
+                  change(starter[e.target.value], "", "file:" + n);
                 setFile(n);
                 go(2, focus);
               }}
@@ -1083,13 +1204,9 @@ function App() {
                 </option>
               ))}
             </select>
-            <button
-              className="green"
-              disabled={!["python", "javascript"].includes(lang)}
-              onClick={run}
-            >
+            <button className="green" disabled={!runnable} onClick={run}>
               <Play />
-              {running ? "Stop" : "Run code"}
+              {running ? "Stop" : remote ? "Run online" : "Run code"}
             </button>
           </div>
         </nav>
@@ -1321,9 +1438,11 @@ function App() {
                   <span>$ {filename}</span>
                   {"\n"}
                   {output ||
-                    (["javascript", "python"].includes(lang)
-                      ? "Ready to run in your browser."
-                      : "Editing only · choose Python or JavaScript to run.")}
+                    (remote
+                      ? "Run online uses Wandbox with your permission."
+                      : ["javascript", "python"].includes(lang)
+                        ? "Ready to run in your browser."
+                        : "Editing only · select C, C++, Java, Python or JavaScript to run.")}
                 </pre>
               </div>
             )}
