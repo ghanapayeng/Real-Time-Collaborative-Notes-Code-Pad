@@ -1,3 +1,5 @@
+import { javaSubmission } from "./compiler.js";
+import { paginate, documentHTML, documentText } from "./pagination.js";
 import { readOffice, exportOffice, pages, divider } from "./office.js";
 import {
   Presentation,
@@ -431,6 +433,8 @@ function App() {
     [notes, rich],
   );
   const peers = [...users.values()];
+  const [pageCount, setPageCount] = useState(1);
+  const [fit, setFit] = useState(1);
   const [count, setCount] = useState(0);
   let layouts = {};
   try {
@@ -475,7 +479,7 @@ function App() {
       range.current = s.getRangeAt(0).cloneRange();
   }
   function syncPaper() {
-    const html = safe(paper.current.innerHTML);
+    const html = safe(documentHTML(paper.current));
     if (doc.meta.rich !== "yes") change("yes", "rich");
     change(
       paper.current.innerText.trim() || paper.current.querySelector("img,table")
@@ -549,9 +553,9 @@ function App() {
       );
     if (type === "Source") return fileSave(source, filename);
     if (type === "Markdown")
-      return fileSave(rich ? paper.current.innerText : notes, base + ".md");
+      return fileSave(rich ? documentText(paper.current) : notes, base + ".md");
     exportOffice(
-      type === "PPTX" ? deckText : paper.current.innerText,
+      type === "PPTX" ? deckText : documentText(paper.current),
       base,
       type === "PPTX",
     ).catch((e) => setNotice(e.message));
@@ -642,7 +646,7 @@ function App() {
     const controller = new AbortController();
     const job = { terminate: () => controller.abort() };
     worker.current = job;
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const timeout = setTimeout(() => controller.abort(), 60000);
     busy(true);
     setTerminal(true);
     setOutput("Finding a " + labels[lang] + " compiler…");
@@ -658,7 +662,7 @@ function App() {
           throw Error("Compiler service returned HTTP " + response.status);
         return response.json();
       };
-      const list = await request("list.json");
+      const list = await request("list.json", { cache: "force-cache" });
       const candidates = list.filter(
         (item) => item.language?.toLowerCase() === labels[lang].toLowerCase(),
       );
@@ -673,7 +677,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           compiler: compiler.name,
-          code: source,
+          code: lang === "java" ? javaSubmission(source) : source,
           stdin,
           save: false,
         }),
@@ -747,7 +751,7 @@ function App() {
   useLayoutEffect(() => {
     const el = paper.current;
     if (
-      safe(el.innerHTML) !== content &&
+      safe(documentHTML(el)) !== content &&
       !(content === "" && el.innerHTML === "<br>")
     ) {
       const sel = getSelection(),
@@ -783,6 +787,28 @@ function App() {
       dialog.current.showModal();
     if (!menu || menu === "Export") dialog.current.close();
   });
+  useLayoutEffect(() => {
+    const el = paper.current,
+      desk = el.parentElement.parentElement;
+    const resize = () => {
+      if (desk.clientWidth)
+        setFit(Math.min(1, (desk.clientWidth - 40) / ((210 * 96) / 25.4)));
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(desk);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = paper.current;
+    const layout = () => setPageCount(paginate(el));
+    const frame = requestAnimationFrame(layout);
+    el.addEventListener("load", layout, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("load", layout, true);
+    };
+  }, [content, line, zoom, fit, studio, focus]);
   React.useEffect(() => {
     function keys(e) {
       if ((e.ctrlKey || e.metaKey) && e.key === "k") {
@@ -1300,7 +1326,7 @@ function App() {
                 value={zoom}
                 onChange={(e) => setZoom(+e.target.value)}
               />
-              {zoom}%
+              {pageCount} {pageCount === 1 ? "page" : "pages"} · {zoom}%
             </div>
             <div className="ruler">
               {Array.from({ length: 16 }, (_, i) => (
@@ -1308,7 +1334,7 @@ function App() {
               ))}
             </div>
             <div className="desk">
-              <div className="page" style={{ zoom: zoom / 100 }}>
+              <div className="page" style={{ zoom: (fit * zoom) / 100 }}>
                 <div
                   className="paper"
                   role="textbox"
@@ -1326,11 +1352,17 @@ function App() {
                     format("insertText", e.clipboardData.getData("text/plain"));
                   }}
                 />
-                <footer>
-                  {count} words ·{" "}
-                  {notes.length ? paper.current?.innerText.length || 0 : 0}{" "}
-                  characters
-                </footer>
+                {Array.from({ length: pageCount }, (_, i) => (
+                  <footer
+                    key={i}
+                    contentEditable={false}
+                    style={{
+                      top: "calc(" + (297 * i + 285) + "mm + " + 24 * i + "px)",
+                    }}
+                  >
+                    Page {i + 1} of {pageCount} · {count} words
+                  </footer>
+                ))}
               </div>
             </div>
             <div className="dock">

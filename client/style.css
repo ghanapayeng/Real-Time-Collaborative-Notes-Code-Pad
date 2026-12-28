@@ -1346,3 +1346,78 @@ dialog input {
     display: none !important;
   }
 }
+@media screen {
+  .shell .desk .page {
+    width: 210mm;
+    max-width: none;
+    min-height: 297mm;
+    padding: 18mm;
+    margin: 0 auto;
+    background: repeating-linear-gradient(
+      to bottom,
+      #fff 0 297mm,
+      transparent 297mm calc(297mm + 24px)
+    );
+    font: 12pt/1.5 Arial;
+    box-shadow: none;
+    filter: drop-shadow(0 3px 7px #081a3d22);
+  }
+  .shell .desk .paper {
+    display: flow-root;
+    width: 174mm;
+    min-height: 261mm;
+    margin: 0;
+    outline: none;
+    white-space: normal;
+  }
+  .paper span[data-sheet-gap] {
+    display: block;
+    width: 100%;
+    user-select: none;
+    pointer-events: none;
+  }
+  .page footer {
+    position: absolute;
+    left: 18mm;
+    right: 18mm;
+    pointer-events: none;
+    user-select: none;
+    font: 10pt Arial;
+    color: #53627a;
+    border-top: 1px solid #dce2ec;
+    padding: 3mm 0 0;
+  }
+  .paper img {
+    max-height: 255mm;
+    object-fit: contain;
+  }
+  .notes .bar {
+    white-space: nowrap;
+  }
+}
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 18mm;
+  }
+  .shell .desk .page {
+    font: 12pt/1.5 Arial;
+    filter: none;
+    max-width: none;
+  }
+  .paper [data-sheet-gap] {
+    display: none !important;
+  }
+  .paper * {
+    break-inside: auto;
+  }
+  .paper tr,
+  .paper img,
+  .paper h1,
+  .paper h2 {
+    break-inside: avoid;
+  }
+  .paper img {
+    max-height: 255mm;
+  }
+}
